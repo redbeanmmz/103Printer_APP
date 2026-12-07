@@ -1,14 +1,93 @@
 # CMS打印机工坊 Android App
 
-面向 CMS32W41x BLE 透传 + CMS32F103 + 384 点热敏机芯。支持 Android 8.0 及以上，使用 Android 15 / API 35 构建。本次目标测试设备为 vivo X100 Pro、Android 15。
+面向 CMS32W41x BLE 透传 + CMS32F103 + 384 点热敏机芯。支持 Android 8.0（API 26）及以上，目标 API 35，已适配 vivo X100 Pro / Android 15。
+
+> **当前主线版本：`2.2.0`（`versionCode = 220`）**
+> - **技术栈升级**：界面与状态层全面重构为 **Kotlin + Jetpack Compose（Material 3）+ MVVM（`ViewModel` + `StateFlow`）**；底层 BLE 通信、v1 停等帧协议、GBK 折行与 1 bpp 点阵算法继续复用经验证的 Java 核心模块（**未修改任何 MCU 或 BLE 固件代码**）。
+> - **与旧版并存**：采用独立包名 `com.aistudio.cmsprinter.neo2026` 与独立签名密钥 `app/standalone-release.jks`，可与旧版 `1.0.x`（`cn.cms.printer`）同机共存。
+> - **最新安装包**：[`AndroidApp/apk/CMSPrinterWorkshop-2.2.0-standalone.apk`](apk/CMSPrinterWorkshop-2.2.0-standalone.apk)（后续 `2.3.0+` 保持同包名与同签名即可直接覆盖升级）。
+
+## 2.x 新版核心特性（2.0.0 → 2.2.0）
+
+- **现代化三页工作台（Compose Material 3）**：底部三栏切换「设备连接 / 小票编辑 / 图片打印」，顶部状态胶囊常驻展示连接状态并提供一键快捷走纸/退纸抽屉；面向日常使用精简了界面上的底层技术术语，详细诊断信息收敛在「连接日志」中按需查看和复制。
+- **BLE 连接自愈与缓存刷新**：在 `BlePrinter.java` 中新增 `BluetoothGatt.refresh()` GATT 缓存清理、250 ms 建链稳定等待、450 ms 服务发现重试及已发现 UUID 诊断日志，有效缓解手机系统缓存陈旧引发的“未找到 FEF0/FEF1/FEF2 通道”问题。
+- **设备管理与 MAC 优先级排序（2.2.0）**：
+  - 搜索结果展示设备名称、等宽 **MAC 地址** 与实时 **`dBm` 信号强度**。
+  - **搜索历史**：自动记录最近搜索关键词并以历史标签条展示，支持点击回填与一键清空。
+  - **MAC 收藏与离线直连**：按 MAC 地址（而非易变设备名）收藏打印机；搜索栏右侧提供纯星标图标切换“仅看收藏”，未扫描到的收藏设备支持直接按 MAC 地址发起定向连接。
+  - **智能置顶排序**：扫描结果严格按 MAC 地址优先级排序——**已收藏置顶 → 曾经连接过的设备次之（带“曾连接”标识）→ 其余设备按发现顺序排列**。
+- **小票编辑与软键盘体验优化**：支持自由整票编辑、单行对齐/加粗/字号切换、实时热敏预览画布、GBK 不支持字符预警与本地模板管理（内置「工坊收银小票」与「CMS32F103 方案展示小票」）；配合 `adjustResize` + `imePadding` 修复编辑长文本时软键盘遮挡当前输入区的问题。
+- **同点阵实时图片预览**：零权限调用系统照片选择器，预览画布与实际下发的 384 点宽 1 bpp 点阵完全一致，支持深浅度调节与 Floyd-Steinberg 抖动 / 阈值二值化切换。
+
+## 代码导读与目录索引（给开发者与 AI Agent）
+
+本工程通过仓库根目录的 Gradle 配置将 `AndroidApp/` 映射为 Android 应用模块（源码都在 `AndroidApp/` 内，Gradle 构建配置在仓库根目录与 `app/`、`gradle/` 下）。
+
+### 1. 分层架构概览
+
+```text
+Compose UI 层 (AndroidApp/kotlin/.../ui/)
+   │  展示状态、采集用户操作、系统权限与选图回调
+   ▼
+状态与持久化层 (WorkshopViewModel + SharedPreferences "workshop")
+   │  管理扫描列表/筛选/收藏排序、小票文档模型、图片点阵生成、任务进度与日志
+   ▼
+BLE 通信与协议编解码层 (AndroidApp/src/cn/cms/printer/*.java)
+   │  BlePrinter (GATT/缓存刷新/MTU/分片) · PrintProtocol (v1 帧/CRC/ACK)
+   │  Receipt (GBK 折行/ESC-POS) · ImageRaster (缩放/灰度/抖动/1bpp 点阵)
+   ▼
+BLE 透传与主控链路 (未改动)
+   CMS32W41x (FEF0/FEF1/FEF2, 动态 MTU) ──921600 8N1──▶ CMS32F103 (thermal_printer.c)
+```
+
+### 2. 核心源码与文档索引
+
+| 目录 / 文件 | 职责说明 | 阅读优先级 |
+| :--- | :--- | :--- |
+| `AndroidApp/APP_PROTOCOL.md` | **线协议权威规范**：v1 请求/应答帧格式、CRC-16、停等重传、状态码与 8 点行分块规则 | 必读 |
+| `AndroidApp/ANDROID_APP_DEVELOPMENT.md` | 原始产品需求与 BLE 连接状态机、模板 JSON 及测试验收基线 | 必读 |
+| `AndroidApp/kotlin/cn/cms/printer/MainActivity.kt` | 应用入口 Activity：Edge-to-Edge、Compose 导航框架、Android 8–15 蓝牙权限与系统照片选择器桥接 | 核心 |
+| `AndroidApp/kotlin/cn/cms/printer/viewmodel/WorkshopViewModel.kt` | **核心状态机**：管理 BLE 生命周期回调、MAC 收藏/曾连接/搜索历史持久化与排序、小票/图片/走纸打印任务调度 | 核心 |
+| `AndroidApp/kotlin/cn/cms/printer/model/ReceiptDocument.kt` | 面向 Compose 编辑器的小票文档数据模型、内置模板定义以及与 `Receipt.java` 的互转逻辑 | 核心 |
+| `AndroidApp/kotlin/cn/cms/printer/ui/screens/ConnectScreen.kt` | 设备连接页：8 秒扫描、搜索框 + 历史标签 + 纯图标收藏筛选、MAC/RSSI 卡片、离线收藏直连、连接日志弹窗 | UI |
+| `AndroidApp/kotlin/cn/cms/printer/ui/screens/ReceiptScreen.kt` | 小票编辑页：编辑区软键盘避让、段落样式工具栏、GBK 非法字符提示与模板操作入口 | UI |
+| `AndroidApp/kotlin/cn/cms/printer/ui/screens/ImageScreen.kt` | 图片打印页：零权限选图、1 bpp 同点阵预览、深色滑块、抖动开关与打印进度 | UI |
+| `AndroidApp/kotlin/cn/cms/printer/ui/components/TopBarAndSheets.kt` | 全局顶部状态胶囊、快捷走纸/退纸面板、进度/错误提示横幅 | UI |
+| `AndroidApp/kotlin/cn/cms/printer/ui/components/ReceiptPreviewCanvas.kt` | 384 点宽热敏纸模拟预览画布（对齐/加粗/倍率视觉还原） | UI |
+| `AndroidApp/kotlin/cn/cms/printer/ui/components/ReceiptDialogs.kt` | 模板保存/加载、快速插入等弹窗组件 | UI |
+| `AndroidApp/kotlin/cn/cms/printer/ui/theme/Theme.kt` | Material 3 色彩、排版与圆角主题定义 | UI |
+| `AndroidApp/src/cn/cms/printer/BlePrinter.java` | **BLE GATT 引擎**：8 秒扫描、按 MAC 定向直连（`connectByAddress`）、GATT 缓存刷新重试、MTU 动态协商、串行写片与诊断日志 | 核心 |
+| `AndroidApp/src/cn/cms/printer/PrintProtocol.java` | **v1 帧协议核心**（保持与主机测试完全一致）：`1E 42`/`1E 62` 编解码、CRC-16/CCITT-FALSE、会话与停等 ACK 解析 | 慎改 |
+| `AndroidApp/src/cn/cms/printer/Receipt.java` | **文本与模板编码核心**（保持与主机测试完全一致）：GBK 校验、384 点宽折行、ESC/POS 样式帧生成、模板 JSON 序列化 | 慎改 |
+| `AndroidApp/src/cn/cms/printer/ImageRaster.java` | **图片点阵算法核心**（保持与主机测试完全一致）：方向/白底合成、缩放至 384 点、深色曲线、Floyd-Steinberg 抖动、1 bpp 打包 | 慎改 |
+| `AndroidApp/AndroidManifest.xml` & `res/values/` | BLE 权限声明（含 `neverForLocation`）、`adjustResize` 配置、字符串与无障碍语义资源 | 基础 |
+| `app/build.gradle.kts` & `gradle/libs.versions.toml` | Gradle 模块定义、源码路径映射（指向 `../AndroidApp`）、依赖版本、独立包名与签名任务 `exportStandaloneApk` | 构建 |
+| `app/standalone-release.jks` | 2.2.0+ 独立共存版发布签名密钥（后续覆盖升级必须保留） | 构建 |
+
+### 3. 本地持久化数据索引（`SharedPreferences` 文件：`workshop`）
+
+| Key | 类型 | 用途说明 |
+| :--- | :--- | :--- |
+| `draft` | JSON String | 小票编辑区自动保存的当前草稿（与 1.0.x 格式兼容） |
+| `templates` | JSON String | 用户自定义的本地小票模板集合 |
+| `darkness` / `dither` | Int / Boolean | 图片打印深浅度（默认 50）与抖动开关 |
+| `recent_device_searches` | JSON Array | 连接页最近搜索关键词历史记录 |
+| `favorite_devices` | JSON Array | 按归一化大写 MAC 地址索引的收藏设备列表（含最近已知设备名） |
+| `connected_history_devices` | JSON Array | 曾经成功就绪（`ready = true`）连接过的设备 MAC 地址历史，用于列表次级置顶 |
+
+### 4. 二次开发与联调边界提醒
+
+- **协议核心兼容**：`PrintProtocol.java`、`Receipt.java`、`ImageRaster.java` 同时被仓库的主机回归脚本 `Tests/run-uart-app-tests.ps1` 直接编译并与 MCU C 代码互操作测试，修改协议字段或点阵位序前必须同步核对 `APP_PROTOCOL.md` 与 MCU `App/uart_app_protocol.inc`。
+- **固件兼容性**：2.x 新版 App 完全兼容现有主控固件（`CMS32F103` `1.0.1`）与蓝牙透传固件（`CMS32W41x` `1.0.2`），无需改动硬件或固件即可直接联调。
 
 ## 安装与首次打印
 
-1. 主控CMS32F103继续使用 `dist/USB_Printer-AppProtocol-1.0.1.hex`；已经烧录并正常使用的主控无需更新。本轮不修改主控、加热或电机参数。
-2. 已使用的 CMS32W41x 配套固件为 `dist/CMS32W41x-BLE-MTU-1.0.2.hex`，本版只需将 `dist/CMSPrinterWorkshop-1.0.4.apk` 发到手机覆盖安装。如果系统要求，给当前文件管理器开放安装应用权限。同包名与原签名，覆盖安装保留模板与草稿。
-3. 打开“CMS打印机工坊”，允许“附近设备”权限，点击“搜索设备 · 8秒”。每轮8秒后自动停止，也可手动停止；按设备名称输入关键词筛选，结果保留到重新搜索。选择打印机并连接。App 固定识别 CMS32W41x 官方 `serial` 示例的 `FEF0 / FEF1 / FEF2` 通道。
-4. BLE 透传通常可直接连接，不强制系统配对；收到认证或加密错误时，App 提供“配对”入口。完成系统弹窗后再点“连接”。
-5. 确认有纸，在“票据编辑”中先打印内置模板；再到“图片打印”选择一张小图测试。打印时保持 App 在前台，App 会保持屏幕常亮。
+1. 主控 CMS32F103 继续使用现有固件（如 `dist/USB_Printer-AppProtocol-1.0.1.hex`）；已经烧录并正常使用的主控无需更新。
+2. CMS32W41x 继续使用动态 MTU 透传固件（如 `dist/CMS32W41x-BLE-MTU-1.0.2.hex`）。
+3. 将最新 APK `AndroidApp/apk/CMSPrinterWorkshop-2.2.0-standalone.apk` 发送到手机安装（独立包名 `com.aistudio.cmsprinter.neo2026`，可与旧版 `cn.cms.printer` 共存）。如果系统要求，给当前文件管理器开放安装未知应用权限。
+4. 打开“CMS打印机工坊”，允许“附近设备”权限，点击搜索设备（每轮 8 秒自动停止，也可手动停止）；可按名称筛选、收藏常用设备，点击打印机即可连接。App 固定识别 CMS32W41x 官方 `serial` 示例的 `FEF0 / FEF1 / FEF2` 通道。
+5. BLE 透传通常可直接连接，不强制系统配对；收到认证或加密错误时，App 提供“配对”入口。完成系统弹窗后再点“连接”。
+6. 确认有纸，在「小票编辑」中先打印内置模板；再到「图片打印」选择一张小图测试。打印时保持 App 在前台，App 会保持屏幕常亮。
 
 模块与 MCU 的串口是 **921600、8N1、3.3 V**：模块 TX → MCU PA10，模块 RX ← MCU PA9，并且共地。921600 是模块到 MCU 的 UART 参数，App 不会通过 BLE 修改模块的串口设置。
 
@@ -78,28 +157,34 @@
 
 ## 从源码构建
 
-环境：Windows、PowerShell 7、JDK 17。App 使用原生 Android API，没有第三方运行时依赖，也不依赖 Gradle、Android Studio 或在线服务。
+### 方式一：2.x Kotlin / Jetpack Compose 主线（Gradle，当前推荐）
 
-在仓库根目录执行：
+- **工具链版本**：AGP `9.1.1` · Kotlin `2.2.10` · Gradle `9.3.1` · Compose BOM `2024.09.00` · `compileSdk 36` · `targetSdk 35` · `minSdk 26` · JDK 17+。
+- **参与构建的文件**：根目录 `settings.gradle.kts`、`build.gradle.kts`、`gradle.properties`、`gradle/libs.versions.toml`、`app/build.gradle.kts`、`app/standalone-release.jks` 以及整个 `AndroidApp/` 目录（不包含本地缓存目录 `.gradle/`）。
+- **在仓库根目录构建并导出独立签名 APK**：
+
+```bash
+gradle :app:exportStandaloneApk
+```
+
+输出路径为 `AndroidApp/apk/CMSPrinterWorkshop-2.2.0-standalone.apk`（非 debuggable，使用 `app/standalone-release.jks` 的 APK v2/v3 签名）。也可以直接用 Android Studio 打开仓库根目录同步并运行。
+
+> **升级签名提示**：请保留 `app/standalone-release.jks`（alias `cms_standalone_v2`）与 `applicationId = "com.aistudio.cmsprinter.neo2026"`，后续提升 `versionCode` / `versionName` 打包即可直接覆盖升级 `2.2.0`。
+
+### 方式二：旧版 1.0.x 纯 Java 脚本构建（历史归档）
+
+> 以下 PowerShell 脚本（`AndroidApp/setup-sdk.ps1`、`AndroidApp/build.ps1`）仅适用于未引入 Kotlin/Compose 依赖的旧版 `1.0.x` 原生 Java 工程，不再用于构建当前 `2.x` Compose 版本。
+
+原历史环境：Windows、PowerShell 7、JDK 17，在仓库根目录执行：
 
 ```powershell
 pwsh -NoLogo -NoProfile -File AndroidApp/setup-sdk.ps1
 pwsh -NoLogo -NoProfile -File AndroidApp/build.ps1
 ```
 
-SDK 来自 Google 官方仓库，脚本检查官方索引中的 SHA-1；SDK 保存在忽略目录 `.tools/android/`。构建流程：aapt2 → javac → D8 → zipalign → apksigner。输出为 `dist/CMSPrinterWorkshop-1.0.2.apk`，非 debuggable，APK v2/v3 签名。需要直接打包并跳过验证时使用 `AndroidApp/build.ps1 -SkipValidation`。
-
-首次构建会创建本地签名密钥 `AndroidApp/printer-local.keystore`，该文件已忽略。**请保留此文件，以后覆盖升级必须继续使用同一密钥。** 此密钥用于本地安装包，不代表应用商店发行身份。
-
-USB 调试安装（手机已授权 ADB 时）：
-
-```powershell
-pwsh -NoLogo -NoProfile -File AndroidApp/build.ps1 -Install
-```
-
 ## 当前验证状态
 
-- APK 编译、打包、签名校验通过，`targetSdkVersion=35`。
+- **2.2.0 独立版 APK**：`gradle :app:exportStandaloneApk`（含 `lintVitalRelease`、`validateSigningRelease`）构建通过；`aapt2 dump badging` 与 `apksigner verify` 校验通过（`com.aistudio.cmsprinter.neo2026`，`versionCode=220`，`minSdk=26`，`targetSdk=35`）。
 - Java 测试覆盖 GBK、折行、确认包拆分/噪声/CRC、图块大小与长度。
 - 图片算法测试覆盖黑白位序、透明底、预览与发送点阵一致、深色调节方向、纯黑纯白端点。
 - Java 生产编码器生成的完整收银模板和 384×216 图片任务，已直接送入 C 生产解析器的主机测试，分别成功完成全部 17 / 31 帧。
