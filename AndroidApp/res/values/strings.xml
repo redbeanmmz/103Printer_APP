@@ -1,0 +1,23 @@
+<resources>
+    <string name="app_name">CMS打印机工坊</string>
+    <string name="tab_connect">连接</string>
+    <string name="tab_receipt">票据</string>
+    <string name="tab_image">图片</string>
+    <string name="cd_quick_feed">快捷走纸与退纸控制</string>
+    <string name="cd_connection_status">查看蓝牙连接状态</string>
+    <string name="cd_connection_log">查看连接日志</string>
+    <string name="cd_clear_search">清除搜索关键词</string>
+    <string name="cd_clear_search_history">清空最近搜索记录</string>
+    <string name="cd_show_favorites_only">仅显示已收藏设备</string>
+    <string name="cd_show_all_devices">显示全部附近设备</string>
+    <string name="cd_add_favorite">收藏该设备</string>
+    <string name="cd_remove_favorite">取消收藏该设备</string>
+    <string name="cd_templates">管理票据模板</string>
+    <string name="cd_save_template">保存为本地模板</string>
+    <string name="cd_bold">加粗</string>
+    <string name="cd_align_left">居左对齐</string>
+    <string name="cd_align_center">居中对齐</string>
+    <string name="cd_align_right">居右对齐</string>
+    <string name="cd_raster_preview">384点黑白点阵预览</string>
+    <string name="cd_zoom_preview">全屏查看点阵细节</string>
+</resources>

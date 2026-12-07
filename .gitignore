@@ -1,0 +1,51 @@
+# Keil MDK build output and per-user workspace files
+MDK-ARM/F407_DCMI/
+MDK-ARM/*.uvguix.*
+MDK-ARM/*.uvoptx
+MDK-ARM/JLinkLog.txt
+MDK-ARM/JLinkSettings.ini
+
+# Common generated artifacts
+*.o
+*.d
+*.crf
+*.axf
+*.hex
+*.map
+*.htm
+*.dep
+*.lst
+*.lnp
+*.s
+*.uvprojx
+!MDK-ARM/USB_Printer.uvprojx
+*.scvd
+*.iex
+.mxproject
+
+
+doc/
+*.sct
+Phase2_doc/
+
+# Local Android SDK, build outputs and private signing key
+.tools/
+AndroidApp/build/
+AndroidApp/.gradle/
+AndroidApp/local.properties
+AndroidApp/*.keystore
+AndroidApp/*.jks
+AndroidApp/signing.properties
+dist/
+
+# CMS32W41x SDK: track source only, including the Keil startup assembly.
+/BLE/cms32w41x_ble_serial/**
+!/BLE/cms32w41x_ble_serial/Software/
+!/BLE/cms32w41x_ble_serial/Software/**/
+!/BLE/cms32w41x_ble_serial/Software/**/*.c
+!/BLE/cms32w41x_ble_serial/Software/**/*.h
+!/BLE/cms32w41x_ble_serial/Software/**/*.inc
+!/BLE/cms32w41x_ble_serial/Software/**/*.s
+/BLE/cms32w41x_ble_serial/Software/**/Objects/
+/BLE/cms32w41x_ble_serial/Software/**/Listings/
+BLE/androidAPP_Ref/

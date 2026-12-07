@@ -1,0 +1,173 @@
+diff --git b/USB_DEVICE/App/usb_device.c a/USB_DEVICE/App/usb_device.c
+index 74a6d5e..233eb37 100644
+--- b/USB_DEVICE/App/usb_device.c
++++ a/USB_DEVICE/App/usb_device.c
+@@ -23,8 +23,8 @@
+ #include "usb_device.h"
+ #include "usbd_core.h"
+ #include "usbd_desc.h"
+-#include "usbd_cdc.h"
+-#include "usbd_cdc_if.h"
++#include "usbd_printer.h"
++#include "usbd_printer_if.h"
+ 
+ /* USER CODE BEGIN Includes */
+ 
+@@ -41,6 +41,19 @@
+ /* USER CODE END PFP */
+ 
+ /* USB Device Core handle declaration. */
++/*
++hUsbDeviceFS
++├── pDesc       → 去哪里获取设备和字符串描述符
++├── pClass      → 当前使用哪个USB Class
++├── pUserData   → Class调用哪些用户函数
++├── pClassData  → Printer运行时缓冲区和发送状态
++├── pData       → 底层USB硬件句柄
++├── request     → 最近收到的Setup Packet
++├── dev_state   → Default/Addressed/Configured
++├── dev_address → 电脑分配的USB地址
++├── ep_in[]     → IN端点状态
++└── ep_out[]    → OUT端点状态
++*/
+ USBD_HandleTypeDef hUsbDeviceFS;
+ 
+ /*
+@@ -68,18 +81,22 @@ void MX_USB_DEVICE_Init(void)
+   /* USER CODE END USB_DEVICE_Init_PreTreatment */
+ 
+   /* Init Device Library, add supported class and start the library. */
++  //* 填写 pDesc、id、dev_state、pData
+   if (USBD_Init(&hUsbDeviceFS, &FS_Desc, DEVICE_FS) != USBD_OK)
+   {
+     Error_Handler();
+   }
+-  if (USBD_RegisterClass(&hUsbDeviceFS, &USBD_CDC) != USBD_OK)
++  //* 注册USB Class(hUsbDeviceFS.pClass)，告诉USB设备库当前使用哪个Class; USBD_PRINTER是 Printer Class函数表
++  if (USBD_RegisterClass(&hUsbDeviceFS, &USBD_PRINTER) != USBD_OK)
+   {
+     Error_Handler();
+   }
+-  if (USBD_CDC_RegisterInterface(&hUsbDeviceFS, &USBD_Interface_fops_FS) != USBD_OK)
++  //* 注册USB Class的应用接口(hUsbDeviceFS.pUserData)，告诉Printer Class使用哪些应用回调; USBD_PRINTER_fops_FS是Printer Class和用户应用之间的回调函数表
++  if (USBD_PRINTER_RegisterInterface(&hUsbDeviceFS, &USBD_PRINTER_fops_FS) != USBD_OK)
+   {
+     Error_Handler();
+   }
++  //* 启动USB设备(hUsbDeviceFS.dev_state = USBD_STATE_CONFIGURED)，告诉USB设备库可以开始工作了
+   if (USBD_Start(&hUsbDeviceFS) != USBD_OK)
+   {
+     Error_Handler();
+diff --git b/USB_DEVICE/App/usbd_desc.c a/USB_DEVICE/App/usbd_desc.c
+index 2c83f11..5eba963 100644
+--- b/USB_DEVICE/App/usbd_desc.c
++++ a/USB_DEVICE/App/usbd_desc.c
+@@ -62,13 +62,13 @@
+   * @{
+   */
+ 
+-#define USBD_VID     1155
++#define USBD_VID     0x0483U
+ #define USBD_LANGID_STRING     1033
+-#define USBD_MANUFACTURER_STRING     "STMicroelectronics"
+-#define USBD_PID_FS     22336
+-#define USBD_PRODUCT_STRING_FS     "STM32 Virtual ComPort"
+-#define USBD_CONFIGURATION_STRING_FS     "CDC Config"
+-#define USBD_INTERFACE_STRING_FS     "CDC Interface"
++#define USBD_MANUFACTURER_STRING     "USB Printer Demo"
++#define USBD_PID_FS     0x5750U
++#define USBD_PRODUCT_STRING_FS     "USB Thermal Printer"
++#define USBD_CONFIGURATION_STRING_FS     "Printer Config"
++#define USBD_INTERFACE_STRING_FS     "Printer Interface"
+ 
+ /* USER CODE BEGIN PRIVATE_DEFINES */
+ 
+@@ -150,16 +150,16 @@ __ALIGN_BEGIN uint8_t USBD_FS_DeviceDesc[USB_LEN_DEV_DESC] __ALIGN_END =
+   USB_DESC_TYPE_DEVICE,       /*bDescriptorType*/
+   0x00,                       /*bcdUSB */
+   0x02,
+-  0x02,                       /*bDeviceClass*/
+-  0x02,                       /*bDeviceSubClass*/
++  0x00,                       /*bDeviceClass: class is defined at interface level*/
++  0x00,                       /*bDeviceSubClass*/
+   0x00,                       /*bDeviceProtocol*/
+   USB_MAX_EP0_SIZE,           /*bMaxPacketSize*/
+   LOBYTE(USBD_VID),           /*idVendor*/
+   HIBYTE(USBD_VID),           /*idVendor*/
+   LOBYTE(USBD_PID_FS),        /*idProduct*/
+   HIBYTE(USBD_PID_FS),        /*idProduct*/
+-  0x00,                       /*bcdDevice rel. 2.00*/
+-  0x02,
++  0x00,                       /*bcdDevice rel. 1.00*/
++  0x01,
+   USBD_IDX_MFC_STR,           /*Index of manufacturer  string*/
+   USBD_IDX_PRODUCT_STR,       /*Index of product string*/
+   USBD_IDX_SERIAL_STR,        /*Index of serial number string*/
+diff --git b/USB_DEVICE/Target/usbd_conf.c a/USB_DEVICE/Target/usbd_conf.c
+index c70f971..b97fca0 100644
+--- b/USB_DEVICE/Target/usbd_conf.c
++++ a/USB_DEVICE/Target/usbd_conf.c
+@@ -23,7 +23,7 @@
+ #include "stm32f1xx_hal.h"
+ #include "usbd_def.h"
+ #include "usbd_core.h"
+-#include "usbd_cdc.h"
++#include "usbd_printer.h"
+ 
+ /* USER CODE BEGIN Includes */
+ 
+@@ -296,17 +296,18 @@ USBD_StatusTypeDef USBD_LL_Init(USBD_HandleTypeDef *pdev)
+   /* Init USB Ip. */
+   if (pdev->id == DEVICE_FS) {
+   /* Link the driver to the stack. */
++  //* 双向链接  hpcd_USB_OTG_FS.pData和 pdev->pData互相指向对方
+   hpcd_USB_OTG_FS.pData = pdev;
+   pdev->pData = &hpcd_USB_OTG_FS;
+ 
+-  hpcd_USB_OTG_FS.Instance = USB_OTG_FS;
+-  hpcd_USB_OTG_FS.Init.dev_endpoints = 4;
+-  hpcd_USB_OTG_FS.Init.speed = PCD_SPEED_FULL;
+-  hpcd_USB_OTG_FS.Init.phy_itface = PCD_PHY_EMBEDDED;
+-  hpcd_USB_OTG_FS.Init.Sof_enable = DISABLE;
+-  hpcd_USB_OTG_FS.Init.low_power_enable = DISABLE;
+-  hpcd_USB_OTG_FS.Init.vbus_sensing_enable = DISABLE;
+-  if (HAL_PCD_Init(&hpcd_USB_OTG_FS) != HAL_OK)
++  hpcd_USB_OTG_FS.Instance = USB_OTG_FS;      // 使用哪个硬件外设,USB_OTG_FS是一个结构体，里面包含了USB寄存器的地址
++  hpcd_USB_OTG_FS.Init.dev_endpoints = 4;     // 硬件初始化EP0～EP3结构
++  hpcd_USB_OTG_FS.Init.speed = PCD_SPEED_FULL;    // 设置USB速度为全速
++  hpcd_USB_OTG_FS.Init.phy_itface = PCD_PHY_EMBEDDED;   // 使用芯片内部USB PHY
++  hpcd_USB_OTG_FS.Init.Sof_enable = DISABLE;      // 禁止SOF中断
++  hpcd_USB_OTG_FS.Init.low_power_enable = DISABLE;    // 禁止低功耗模式
++  hpcd_USB_OTG_FS.Init.vbus_sensing_enable = DISABLE;     // 禁止VBUS检测
++  if (HAL_PCD_Init(&hpcd_USB_OTG_FS) != HAL_OK)           // 调用HAL库初始化USB_OTG_FS外设
+   {
+     Error_Handler( );
+   }
+@@ -326,6 +327,12 @@ USBD_StatusTypeDef USBD_LL_Init(USBD_HandleTypeDef *pdev)
+   HAL_PCD_RegisterIsoOutIncpltCallback(&hpcd_USB_OTG_FS, PCD_ISOOUTIncompleteCallback);
+   HAL_PCD_RegisterIsoInIncpltCallback(&hpcd_USB_OTG_FS, PCD_ISOINIncompleteCallback);
+ #endif /* USE_HAL_PCD_REGISTER_CALLBACKS */
++  // * 设置FIFO大小，USB_OTG_FS有两个FIFO，一个是接收FIFO，一个是发送FIFO，接收FIFO大小为0x80，发送FIFO大小为0x40和0x80
++  /*
++  RX FIFO：接收USB数据
++  TX FIFO 0：主要供EP0 IN使用
++  TX FIFO 1：主要供EP1 IN使用
++  */
+   HAL_PCDEx_SetRxFiFo(&hpcd_USB_OTG_FS, 0x80);
+   HAL_PCDEx_SetTxFiFo(&hpcd_USB_OTG_FS, 0, 0x40);
+   HAL_PCDEx_SetTxFiFo(&hpcd_USB_OTG_FS, 1, 0x80);
+@@ -582,7 +589,13 @@ void USBD_LL_Delay(uint32_t Delay)
+   */
+ void *USBD_static_malloc(uint32_t size)
+ {
+-  static uint32_t mem[(sizeof(USBD_CDC_HandleTypeDef)/4)+1];/* On 32-bit boundary */
++  static uint32_t mem[(sizeof(USBD_PRINTER_HandleTypeDef) / 4U) + 1U]; // Printer Class单实例静态内存，保持32位对齐
++
++  if (size > sizeof(mem))
++  {
++    return NULL;
++  }
++
+   return mem;
+ }
+ 

@@ -1,0 +1,34 @@
+diff --git a/Drivers/CMSIS/Device/ST/STM32F1xx/Include/stm32f107xc.h b/Drivers/CMSIS/Device/ST/STM32F1xx/Include/stm32f107xc.h
+index 6efdf72..1eb7de5 100644
+--- a/Drivers/CMSIS/Device/ST/STM32F1xx/Include/stm32f107xc.h
++++ b/Drivers/CMSIS/Device/ST/STM32F1xx/Include/stm32f107xc.h
+@@ -1754,7 +1754,7 @@ typedef struct
+ #define RCC_AHBENR_DMA2EN                    RCC_AHBENR_DMA2EN_Msk             /*!< DMA2 clock enable */
+ 
+ 
+-#define RCC_AHBENR_OTGFSEN_Pos               (12U)                             
++#define RCC_AHBENR_OTGFSEN_Pos               (11U)                             
+ #define RCC_AHBENR_OTGFSEN_Msk               (0x1UL << RCC_AHBENR_OTGFSEN_Pos)  /*!< 0x00001000 */
+ #define RCC_AHBENR_OTGFSEN                   RCC_AHBENR_OTGFSEN_Msk            /*!< USB OTG FS clock enable */
+ #define RCC_AHBENR_ETHMACEN_Pos              (14U)                             
+diff --git a/Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_ll_usb.c b/Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_ll_usb.c
+index 7e481aa..b76dc49 100644
+--- a/Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_ll_usb.c
++++ b/Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_ll_usb.c
+@@ -1272,11 +1272,14 @@ static HAL_StatusTypeDef USB_CoreReset(USB_OTG_GlobalTypeDef *USBx)
+     {
+       return HAL_TIMEOUT;
+     }
+-  } while ((USBx->GRSTCTL & USB_OTG_GRSTCTL_CSRST) == USB_OTG_GRSTCTL_CSRST);
+-
++  } while((USBx->GRSTCTL & (1UL<<29)) != (1UL<<29));
++	
++	USBx->GRSTCTL &= ~(USB_OTG_GRSTCTL_CSRST|(1UL<<29));
++	
+   return HAL_OK;
+ }
+ 
++
+ /**
+   * @brief  USB_HostInit : Initializes the USB OTG controller registers
+   *         for Host mode
